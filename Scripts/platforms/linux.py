@@ -467,6 +467,21 @@ class LinuxHardwareInfo:
 
         return edid_data
                         
+    @staticmethod
+    def connector_type(name):
+        """Translate Linux DRM connector names to the report vocabulary."""
+        parts = name.split("-")
+        if len(parts) < 3:
+            return "Uninitialized"
+        connector = "-".join(parts[1:-1])
+        if connector in ("HDMI-A", "HDMI-B"):
+            return "HDMI"
+        if connector in ("DVI-A", "DVI-D", "DVI-I"):
+            return "DVI"
+        if connector in ("VGA", "HDMI", "DVI", "LVDS", "DP", "eDP", "Internal", "Virtual"):
+            return connector
+        return "Uninitialized"
+
     def monitor(self):
         monitor_info = {}
 
@@ -512,7 +527,7 @@ class LinuxHardwareInfo:
                     max_resolution = "{}x{}".format(max_h_active, max_v_active)
 
                     try:
-                        connector_type = "-".join(os.path.basename(os.path.dirname(edid_path)).split("-")[1:-1])
+                        connector_type = self.connector_type(os.path.basename(os.path.dirname(edid_path)))
                     except:
                         connector_type = "Uninitialized"
 
@@ -623,7 +638,7 @@ class LinuxHardwareInfo:
                 
                 for sound_device_dir, _ in sound_device_dirs:
                     codec_name = "Unknown"
-                    codec_id = subsystem_id = bus_type = None
+                    codec_id = subsystem_id = bus_type = codec_vendor = None
 
                     for property_name in os.listdir(os.path.join(device_link, sound_device_dir)):
                         codec_property_path = os.path.join(device_link, sound_device_dir, property_name)
@@ -773,42 +788,6 @@ class LinuxHardwareInfo:
 
                 sound_info[self.utils.get_unique_key(device_name, sound_info)] = sound_device_info
         
-        BLUETOOTH_DEVICE_PATH = "/sys/class/bluetooth"
-
-        if os.path.exists(BLUETOOTH_DEVICE_PATH):
-            for device in os.listdir(BLUETOOTH_DEVICE_PATH):
-                device_dir = os.path.join(BLUETOOTH_DEVICE_PATH, device)
-                uevent = self.format_value(self.utils.read_file(os.path.join(device_dir, "device", "uevent")) or "\n")
-
-                if not uevent:
-                    continue
-
-                vendor_id = product_id = class_id = bus_type = None
-
-                for line in uevent.splitlines():
-                    lower_line = line.lower()
-
-                    if "product" in lower_line:
-                        vendor_id, product_id, class_id = line.split("=")[-1].split("/")
-
-                        vendor_id = vendor_id.zfill(4)
-                        product_id = product_id.zfill(4)
-                        class_id = class_id.zfill(4)
-                    elif "modalias" in lower_line:
-                        bus_type = line.split("=")[-1].split(":")[0].upper()
-
-                if not all((vendor_id, product_id)):
-                    continue
-
-                device_name, device_class = self.get_usb_device_name_and_class(vendor_id, product_id)
-
-                sound_device_info = {
-                    "Bus Type": bus_type,
-                    "Device ID": "{}-{}".format(vendor_id, product_id).upper()
-                }
-
-                sound_info[self.utils.get_unique_key(device_name, sound_info)] = sound_device_info
-
         return sound_info
 
     def usb_controllers(self):
