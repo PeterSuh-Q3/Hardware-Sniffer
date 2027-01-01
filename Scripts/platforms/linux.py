@@ -8,6 +8,7 @@ import time
 import os
 import shutil
 import glob
+import re
 
 PCI_DEVICES_PATH = "/sys/bus/pci/devices"
 USB_DEVICES_PATH = "/sys/bus/usb/devices"
@@ -861,6 +862,32 @@ class LinuxHardwareInfo:
         except:
             pass
         
+        # Resolve the firmware HID from the actual sysfs ancestry. The input
+        # name is only a fallback because it may be a generic mouse label.
+        if bustype_val in (0x11, 0x18):
+            current = os.path.realpath(device_dir)
+            while current.startswith("/sys/"):
+                for candidate in (os.path.join(current, "firmware_node", "hid"),
+                                  os.path.join(current, "modalias")):
+                    try:
+                        value = (self.utils.read_file(candidate) or "").strip().upper()
+                    except (OSError, ValueError):
+                        continue
+                    match = re.search(r"(?:ACPI:)?([A-Z][A-Z0-9]{2,7}[0-9A-F]{3,4})(?::|$)", value)
+                    if match:
+                        device_info["Device"] = match.group(1)
+                        break
+                if device_info.get("Device"):
+                    break
+                parent = os.path.dirname(current)
+                if parent == current:
+                    break
+                current = parent
+            if not device_info.get("Device"):
+                name = (self.utils.read_file(os.path.join(device_dir, "name")) or "").upper()
+                match = re.match(r"([A-Z]{3,4}[0-9A-F]{4})(?::|\s)", name)
+                if match:
+                    device_info["Device"] = match.group(1)
         return device_info
 
     def get_input_device_type(self, device_dir, device_name):
